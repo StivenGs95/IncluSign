@@ -27,7 +27,8 @@ const iniciales = (nombre) => String(nombre).trim().split(/\s+/).slice(0, 2).map
 const diccionario = new Diccionario(SENAS, CATEGORIAS);
 const sena = (id) => diccionario.obtenerSena(id);
 const categoria = (id) => diccionario.obtenerCategoria(id);
-const LECCIONES = CURSOS.flatMap((c) => c.lecciones.map((l) => ({ ...l, curso: c })));
+const cursos = CURSOS.map((datos) => new Curso(datos));
+const LECCIONES = cursos.flatMap((curso) => curso.lecciones);
 const leccion = (id) => LECCIONES.find((l) => l.id === Number(id));
 const thumb = (s) => s.miniatura;
 const leccionesDeSena = (id) => LECCIONES.filter((l) => l.senas.includes(id));
@@ -76,92 +77,8 @@ function sembrarDemo() {
 	});
 }
 
-const Auth = {
-	usuarios: () => Store.get("usuarios", []),
-	actual() {
-		const correo = Store.get("sesion", null);
-		return correo ? this.usuarios().find((u) => u.correo === correo) ?? null : null;
-	},
-	entrar(correo, clave) {
-		const u = this.usuarios().find((x) => x.correo === normalizar(correo) && x.clave === clave);
-		if (u) Store.set("sesion", u.correo);
-		return u ?? null;
-	},
-	registrar(nombre, correo, clave) {
-		const usuarios = this.usuarios();
-		usuarios.push({ nombre, correo, clave, creado: new Date().toISOString() });
-		Store.set("usuarios", usuarios);
-		Store.set("sesion", correo);
-	},
-	actualizar(cambios) {
-		const u = this.actual();
-		Store.set("usuarios", this.usuarios().map((x) => (x.correo === u.correo ? { ...x, ...cambios } : x)));
-	},
-	salir: () => Store.del("sesion"),
-};
-
-const Datos = {
-	leer() {
-		const u = Auth.actual();
-		return u ? Store.get("datos." + u.correo, { progreso: [], favoritas: [], intentos: [] }) : { progreso: [], favoritas: [], intentos: [] };
-	},
-	guardar(d) {
-		const u = Auth.actual();
-		if (u) Store.set("datos." + u.correo, d);
-	},
-	completadas() {
-		return this.leer().progreso.map((p) => p.id);
-	},
-	completar(id, valor) {
-		const d = this.leer();
-		d.progreso = d.progreso.filter((p) => p.id !== id);
-		if (valor) d.progreso.push({ id, fecha: new Date().toISOString() });
-		this.guardar(d);
-	},
-	esFavorita(id) {
-		return this.leer().favoritas.includes(id);
-	},
-	alternarFavorita(id) {
-		const d = this.leer();
-		d.favoritas = d.favoritas.includes(id) ? d.favoritas.filter((x) => x !== id) : [...d.favoritas, id];
-		this.guardar(d);
-		return d.favoritas.includes(id);
-	},
-	registrarIntento(alcance, aciertos, total) {
-		const d = this.leer();
-		d.intentos.push({ alcance, aciertos, total, fecha: new Date().toISOString() });
-		this.guardar(d);
-	},
-	estadisticas() {
-		const d = this.leer();
-		const hechas = d.progreso.map((p) => p.id);
-		const lecc = LECCIONES.filter((l) => hechas.includes(l.id));
-		const senas = new Set(lecc.flatMap((l) => l.senas));
-		const aciertos = d.intentos.reduce((a, i) => a + i.aciertos, 0);
-		const total = d.intentos.reduce((a, i) => a + i.total, 0);
-		return {
-			completadas: hechas.length,
-			total: LECCIONES.length,
-			porcentaje: pct(hechas.length, LECCIONES.length),
-			senas: senas.size,
-			minutos: lecc.reduce((a, l) => a + l.minutos, 0),
-			intentos: d.intentos.length,
-			precision: pct(aciertos, total),
-			favoritas: d.favoritas.length,
-		};
-	},
-	siguiente() {
-		const hechas = this.completadas();
-		return LECCIONES.find((l) => !hechas.includes(l.id)) ?? null;
-	},
-	cursos() {
-		const hechas = this.completadas();
-		return CURSOS.map((c) => {
-			const n = c.lecciones.filter((l) => hechas.includes(l.id)).length;
-			return { ...c, hechas: n, porcentaje: pct(n, c.lecciones.length), minutos: c.lecciones.reduce((a, l) => a + l.minutos, 0) };
-		});
-	},
-};
+const Auth = new GestorSesion(Store);
+const Datos = new Progreso(Store, Auth, cursos);
 
 /* Mensajes que sobreviven a un cambio de página. */
 const Flash = {
@@ -825,7 +742,7 @@ Paginas.perfil = () => {
 		});
 		$('[data-form="clave"]').addEventListener("submit", (e) => {
 			e.preventDefault();
-			const actualOk = $("#actual").value === Auth.actual().clave;
+			const actualOk = Auth.actual().verificarClave($("#actual").value);
 			const nueva = $("#nueva").value;
 			const nuevaOk = nueva.length >= 8 && /[A-Za-z]/.test(nueva) && /\d/.test(nueva);
 			$("#actual").classList.toggle("is-invalid", !actualOk);
