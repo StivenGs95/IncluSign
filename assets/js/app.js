@@ -12,15 +12,7 @@ const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const params = new URLSearchParams(location.search);
 const pct = (a, b) => (b > 0 ? Math.round((a * 100) / b) : 0);
-const normalizar = (t) => String(t).normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();
-const barajar = (arr) => {
-	const a = [...arr];
-	for (let i = a.length - 1; i > 0; i--) {
-		const j = Math.floor(Math.random() * (i + 1));
-		[a[i], a[j]] = [a[j], a[i]];
-	}
-	return a;
-};
+const normalizar = (t) => Diccionario.normalizar(t);
 const MESES = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
 const fechaCorta = (iso) => {
 	const d = new Date(iso);
@@ -31,11 +23,13 @@ const iniciales = (nombre) => String(nombre).trim().split(/\s+/).slice(0, 2).map
 /* =========================================================
  * Contenido
  * ========================================================= */
+/* Señas y categorías como objetos (clases en assets/js/clases/). */
+const diccionario = new Diccionario(SENAS, CATEGORIAS);
+const sena = (id) => diccionario.obtenerSena(id);
+const categoria = (id) => diccionario.obtenerCategoria(id);
 const LECCIONES = CURSOS.flatMap((c) => c.lecciones.map((l) => ({ ...l, curso: c })));
-const sena = (id) => SENAS.find((s) => s.id === id);
-const categoria = (id) => CATEGORIAS.find((c) => c.id === id);
 const leccion = (id) => LECCIONES.find((l) => l.id === Number(id));
-const thumb = (s) => `https://i.ytimg.com/vi/${s.video}/maxresdefault.jpg`;
+const thumb = (s) => s.miniatura;
 const leccionesDeSena = (id) => LECCIONES.filter((l) => l.senas.includes(id));
 
 /* =========================================================
@@ -209,7 +203,7 @@ function videoSena(s, { autoplay = false } = {}) {
 	const extra = autoplay ? `&autoplay=1&mute=1&loop=1&playlist=${s.video}` : "";
 	return `<div class="sign-video ratio ratio-16x9"><iframe src="https://www.youtube-nocookie.com/embed/${s.video}?rel=0&modestbranding=1&playsinline=1${extra}" title="Seña de ${esc(s.palabra)} en Lengua de Señas Colombiana" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen loading="lazy"></iframe></div>`;
 }
-const creditoVideo = (s) => `<p class="video-credit">Video: Instituto Nacional para Sordos (INSOR) · <a href="${INSOR_PAGINA}${s.insor}/" target="_blank" rel="noopener">#UnaSeñaParaTi</a></p>`;
+const creditoVideo = (s) => `<p class="video-credit">Video: Instituto Nacional para Sordos (INSOR) · <a href="${s.urlFuente}" target="_blank" rel="noopener">#UnaSeñaParaTi</a></p>`;
 
 function tarjetaSena(s, logueado) {
 	const cat = categoria(s.categoria);
@@ -555,7 +549,7 @@ Paginas.diccionario = () => {
 	const estado = { q: params.get("q") ?? "", cat: params.get("categoria") ?? "", fav: u && params.get("favoritas") === "1" };
 
 	v.innerHTML = `
-	<header class="mb-4"><p class="eyebrow mb-2">Búsqueda y consulta</p><h1 class="display-6 fw-bold mb-2">Diccionario de LSC</h1><p class="text-muted-custom mb-0">${SENAS.length} palabras y expresiones con video. Busca una palabra para ver cómo se realiza su seña.</p></header>
+	<header class="mb-4"><p class="eyebrow mb-2">Búsqueda y consulta</p><h1 class="display-6 fw-bold mb-2">Diccionario de LSC</h1><p class="text-muted-custom mb-0">${diccionario.total} palabras y expresiones con video. Busca una palabra para ver cómo se realiza su seña.</p></header>
 	<form class="dictionary-search surface-card p-3 mb-3" role="search"><label class="visually-hidden" for="q">Buscar una palabra</label><span class="search-icon" aria-hidden="true">${icono("diccionario")}</span><input class="form-control" type="search" id="q" placeholder="Escribe una palabra: hola, gracias, feliz…" autocomplete="off"><button class="btn btn-brand" type="submit">Buscar</button></form>
 	<div class="chip-row mb-4" aria-label="Filtrar por categoría" data-chips></div>
 	<p class="small text-muted-custom mb-3" aria-live="polite" data-resumen></p>
@@ -565,13 +559,11 @@ Paginas.diccionario = () => {
 
 	const pintar = () => {
 		const favs = u ? Datos.leer().favoritas : [];
-		const q = normalizar(estado.q);
-		const lista = SENAS.filter((s) => (!estado.cat || s.categoria === estado.cat) && (!estado.fav || favs.includes(s.id)) && (!q || normalizar(s.palabra).includes(q) || normalizar(s.significado).includes(q)))
-			.sort((a, b) => (normalizar(b.palabra).startsWith(q) - normalizar(a.palabra).startsWith(q)) || a.palabra.localeCompare(b.palabra, "es"));
+		const lista = diccionario.buscar({ texto: estado.q, categoria: estado.cat, soloIds: estado.fav ? favs : null });
 		const chip = (activo, attrs, texto) => `<button type="button" class="chip${activo ? " active" : ""}" ${attrs} aria-pressed="${activo}">${texto}</button>`;
 		$("[data-chips]").innerHTML = chip(!estado.cat && !estado.fav, 'data-cat=""', "Todas")
 			+ (u ? chip(estado.fav, "data-favs", `★ Mis favoritas (${favs.length})`) : "")
-			+ CATEGORIAS.map((c) => chip(estado.cat === c.id, `data-cat="${c.id}"`, `${c.icono} ${esc(c.nombre)} <span class="chip-count">${SENAS.filter((s) => s.categoria === c.id).length}</span>`)).join("");
+			+ diccionario.categorias.map((c) => chip(estado.cat === c.id, `data-cat="${c.id}"`, `${c.icono} ${esc(c.nombre)} <span class="chip-count">${c.cantidad}</span>`)).join("");
 		const cat = categoria(estado.cat);
 		$("[data-resumen]").innerHTML = `${lista.length} resultado${lista.length === 1 ? "" : "s"}${estado.q ? ` para «<strong>${esc(estado.q)}</strong>»` : ""}${cat ? ` en ${esc(cat.nombre)}` : ""}${estado.q || estado.cat || estado.fav ? ' · <a href="dictionary.html" data-limpiar>Limpiar filtros</a>' : ""}`;
 		$("[data-grid]").innerHTML = lista.map((s) => tarjetaSena(s, !!u)).join("");
@@ -621,7 +613,7 @@ Paginas.sena = () => {
 	const v = montarLayout("diccionario");
 	const cat = categoria(s.categoria);
 	const lecc = leccionesDeSena(s.id);
-	const rel = SENAS.filter((x) => x.categoria === s.categoria && x.id !== s.id);
+	const rel = diccionario.relacionadas(s);
 	v.innerHTML = `
 	<nav aria-label="Ruta de navegación" class="small mb-3"><a class="text-decoration-none" href="dictionary.html">Diccionario</a><span class="mx-2 text-muted-custom" aria-hidden="true">/</span><a class="text-decoration-none" href="dictionary.html?categoria=${cat.id}">${esc(cat.nombre)}</a><span class="mx-2 text-muted-custom" aria-hidden="true">/</span><span aria-current="page">${esc(s.palabra)}</span></nav>
 	<div class="row g-4">
@@ -656,26 +648,23 @@ Paginas.practica = () => {
 	const v = montarLayout("practica");
 	const cabecera = `<header class="mb-4"><p class="eyebrow mb-2">Evalúa lo aprendido</p><h1 class="display-6 fw-bold mb-2">Práctica</h1><p class="text-muted-custom mb-0">Observa la seña en el video y elige la palabra que le corresponde.</p></header>`;
 
+	/** Crea un objeto Practica según lo que eligió la persona (CA-18). Lanza Error si no se puede. */
 	const construir = (tipo, id, cantidad) => {
-		let pool = SENAS;
+		let senas = diccionario.senas;
 		let titulo = "Todas las señas";
 		if (tipo === "categoria" && categoria(id)) {
-			pool = SENAS.filter((s) => s.categoria === id);
+			senas = categoria(id).senas;
 			titulo = categoria(id).nombre;
 		} else if (tipo === "leccion" && leccion(id)) {
-			pool = leccion(id).senas.map(sena);
+			senas = leccion(id).senas.map(sena);
 			titulo = "Lección: " + leccion(id).titulo;
 		} else if (tipo === "favoritas") {
-			pool = Datos.leer().favoritas.map(sena).filter(Boolean);
+			senas = Datos.leer().favoritas.map(sena).filter(Boolean);
 			titulo = "Mis señas favoritas";
+		} else {
+			tipo = "todas";
 		}
-		if (pool.length < 2) return null;
-		const preguntas = barajar(pool).slice(0, cantidad).map((s) => {
-			const otras = barajar([...pool.filter((x) => x.id !== s.id), ...barajar(SENAS.filter((x) => x.id !== s.id && !pool.includes(x)))]).map((x) => x.palabra);
-			const opciones = barajar([s.palabra, ...[...new Set(otras)].slice(0, 3)]);
-			return { sena: s, opciones, respuesta: null };
-		});
-		return { titulo, tipo, id, cantidad, preguntas };
+		return new Practica({ titulo, tipo, idSeleccion: id ?? "", cantidad, senas, todas: diccionario.senas });
 	};
 
 	const configurar = () => {
@@ -687,7 +676,7 @@ Paginas.practica = () => {
 				<fieldset class="mb-3"><legend class="form-label fs-6">¿Qué quieres practicar?</legend>
 					<div class="d-grid gap-2">
 						<label class="option-card"><input class="form-check-input" type="radio" name="tipo" value="todas" checked> <span><strong>Todas las señas</strong><small>Preguntas aleatorias del diccionario completo.</small></span></label>
-						<label class="option-card"><input class="form-check-input" type="radio" name="tipo" value="categoria"> <span><strong>Una categoría</strong><small><select class="form-select form-select-sm mt-2" data-para="categoria" aria-label="Categoría" disabled>${CATEGORIAS.map((c) => `<option value="${c.id}">${c.icono} ${esc(c.nombre)}</option>`).join("")}</select></small></span></label>
+						<label class="option-card"><input class="form-check-input" type="radio" name="tipo" value="categoria"> <span><strong>Una categoría</strong><small><select class="form-select form-select-sm mt-2" data-para="categoria" aria-label="Categoría" disabled>${diccionario.categorias.map((c) => `<option value="${c.id}">${c.icono} ${esc(c.nombre)}</option>`).join("")}</select></small></span></label>
 						<label class="option-card"><input class="form-check-input" type="radio" name="tipo" value="leccion"> <span><strong>Una lección</strong><small><select class="form-select form-select-sm mt-2" data-para="leccion" aria-label="Lección" disabled>${LECCIONES.filter((l) => l.senas.length).map((l) => `<option value="${l.id}">${esc(l.curso.titulo + " · " + l.titulo)}</option>`).join("")}</select></small></span></label>
 						<label class="option-card"><input class="form-check-input" type="radio" name="tipo" value="favoritas"> <span><strong>Mis favoritas</strong><small>Las señas que marcaste con ★ en el diccionario.</small></span></label>
 					</div>
@@ -712,73 +701,71 @@ Paginas.practica = () => {
 			e.preventDefault();
 			const tipo = $("input[name=tipo]:checked", form).value;
 			const sel = $(`[data-para="${tipo}"]`, form);
-			const quiz = construir(tipo, sel ? sel.value : "", Number($("#cantidad").value));
-			if (!quiz) {
-				$("[data-error]").innerHTML = alerta("warning", tipo === "favoritas" ? "Agrega al menos 2 señas a tus favoritas para practicarlas." : "No hay suficientes señas en esa selección.");
-				return;
+			try {
+				jugar(construir(tipo, sel ? sel.value : "", Number($("#cantidad").value)));
+			} catch (error) {
+				$("[data-error]").innerHTML = alerta("warning", error.message);
 			}
-			jugar(quiz);
 		});
 	};
 
-	const jugar = (quiz) => {
-		let i = 0;
-		const n = quiz.preguntas.length;
+	/** Muestra las preguntas una a una (CA-19) y no deja avanzar sin responder (CA-20). */
+	const jugar = (practica) => {
 		const pintar = () => {
-			const p = quiz.preguntas[i];
-			const respondidas = quiz.preguntas.filter((x) => x.respuesta !== null).length;
+			const p = practica.preguntaActual;
+			const n = practica.total;
 			v.innerHTML = cabecera + `
-			<div class="d-flex justify-content-between align-items-center gap-2 mb-2"><span class="level-pill">${esc(quiz.titulo)}</span><span class="small text-muted-custom" aria-live="polite">Pregunta ${i + 1} de ${n} · ${respondidas} respondidas</span></div>
-			<div class="progress mb-3" aria-hidden="true"><div class="progress-bar" style="width:${pct(respondidas, n)}%"></div></div>
+			<div class="d-flex justify-content-between align-items-center gap-2 mb-2"><span class="level-pill">${esc(practica.titulo)}</span><span class="small text-muted-custom" aria-live="polite">Pregunta ${practica.numero} de ${n} · ${practica.respondidas} respondidas</span></div>
+			<div class="progress mb-3" aria-hidden="true"><div class="progress-bar" style="width:${pct(practica.respondidas, n)}%"></div></div>
 			<fieldset class="surface-card p-3 p-md-4 mb-3">
-				<legend class="h5 fw-bold mb-3">Pregunta ${i + 1} de ${n}: ¿Qué palabra corresponde a esta seña?</legend>
+				<legend class="h5 fw-bold mb-3">Pregunta ${practica.numero} de ${n}: ${esc(p.enunciado)}</legend>
 				<div class="row g-4 align-items-center">
 					<div class="col-md-6"><div class="quiz-video"><iframe src="https://www.youtube-nocookie.com/embed/${p.sena.video}?autoplay=1&mute=1&loop=1&playlist=${p.sena.video}&controls=0&modestbranding=1&rel=0&playsinline=1&disablekb=1" title="Video de la seña a identificar" allow="autoplay; encrypted-media" tabindex="-1"></iframe><span class="quiz-video-band" aria-hidden="true">Observa la seña</span></div></div>
 					<div class="col-md-6"><div class="quiz-options">${p.opciones.map((o, j) => `<input class="btn-check" type="radio" name="r" id="r${j}" value="${esc(o)}"${p.respuesta === o ? " checked" : ""}><label class="btn btn-outline-brand quiz-option" for="r${j}">${esc(o)}</label>`).join("")}</div></div>
 				</div>
 			</fieldset>
 			<div class="d-flex justify-content-between gap-2">
-				${i > 0 ? '<button class="btn btn-outline-brand" type="button" data-ant>← Anterior</button>' : "<span></span>"}
-				${i < n - 1 ? `<button class="btn btn-brand" type="button" data-sig${p.respuesta === null ? " disabled" : ""}>Siguiente →</button>` : `<button class="btn btn-brand" type="button" data-calificar${p.respuesta === null ? " disabled" : ""}>Calificar respuestas</button>`}
+				${practica.esPrimera ? "<span></span>" : '<button class="btn btn-outline-brand" type="button" data-ant>← Anterior</button>'}
+				${practica.esUltima ? `<button class="btn btn-brand" type="button" data-calificar${p.estaRespondida() ? "" : " disabled"}>Calificar respuestas</button>` : `<button class="btn btn-brand" type="button" data-sig${p.estaRespondida() ? "" : " disabled"}>Siguiente →</button>`}
 			</div>`;
 			$$("input[name=r]").forEach((r) => r.addEventListener("change", () => {
-				p.respuesta = r.value;
-				const b = $("[data-sig], [data-calificar]");
-				b.disabled = false;
+				practica.responder(r.value);
+				$("[data-sig], [data-calificar]").disabled = false;
 			}));
-			$("[data-ant]")?.addEventListener("click", () => { i--; pintar(); });
-			$("[data-sig]")?.addEventListener("click", () => { i++; pintar(); });
-			$("[data-calificar]")?.addEventListener("click", () => resultado(quiz));
+			$("[data-ant]")?.addEventListener("click", () => { practica.anterior(); pintar(); });
+			$("[data-sig]")?.addEventListener("click", () => { practica.siguiente(); pintar(); });
+			$("[data-calificar]")?.addEventListener("click", () => mostrarResultado(practica));
 		};
 		pintar();
 	};
 
-	const resultado = (quiz) => {
-		const n = quiz.preguntas.length;
-		const ok = quiz.preguntas.filter((p) => p.respuesta === p.sena.palabra).length;
-		Datos.registrarIntento(quiz.titulo, ok, n);
-		const p100 = pct(ok, n);
-		const repetir = `practice.html?tipo=${quiz.tipo}&id=${encodeURIComponent(quiz.id)}&cantidad=${quiz.cantidad}`;
+	/** Muestra el puntaje, los aciertos y fallos (CA-21) y lo guarda en el historial (CA-22). */
+	const mostrarResultado = (practica) => {
+		const r = practica.calificar();
+		Datos.registrarIntento(r.titulo, r.aciertos, r.total);
+		const repetir = `practice.html?tipo=${practica.tipo}&id=${encodeURIComponent(practica.idSeleccion)}&cantidad=${practica.cantidad}`;
 		v.innerHTML = cabecera + `
 		<section class="surface-card p-4 mb-4 result-hero">
-			<div class="result-score" style="--pct:${p100}"><strong>${ok}/${n}</strong><small>${p100}%</small></div>
-			<div><p class="eyebrow mb-1">${esc(quiz.titulo)}</p><h2 class="h3 fw-bold mb-2">${p100 >= 80 ? "¡Excelente trabajo!" : p100 >= 50 ? "¡Vas por buen camino!" : "Sigue practicando, lo lograrás"}</h2>
+			<div class="result-score" style="--pct:${r.porcentaje}"><strong>${r.aciertos}/${r.total}</strong><small>${r.porcentaje}%</small></div>
+			<div><p class="eyebrow mb-1">${esc(r.titulo)}</p><h2 class="h3 fw-bold mb-2">${r.mensaje}</h2>
 			<p class="text-muted-custom mb-3">Tu resultado quedó guardado en tu perfil. Repasa las señas que fallaste y vuelve a intentarlo.</p>
 			<a class="btn btn-brand" href="${repetir}">Repetir práctica</a> <a class="btn btn-outline-brand" href="practice.html">Elegir otro tema</a></div>
 		</section>
 		<section class="surface-card p-3 p-md-4"><h2 class="h5 fw-bold mb-2">Revisión de respuestas</h2>
-			${quiz.preguntas.map((p) => {
-				const bien = p.respuesta === p.sena.palabra;
-				return `<div class="vocab-item"><span><span class="answer-mark ${bien ? "is-ok" : "is-bad"}" aria-hidden="true">${bien ? "✓" : "✗"}</span><strong>${esc(p.sena.palabra)}</strong>${bien ? "" : `<span class="small text-muted-custom"> · Respondiste: ${esc(p.respuesta ?? "sin respuesta")}</span>`}<span class="visually-hidden">${bien ? "Correcta" : "Incorrecta"}</span></span><a class="small text-decoration-none flex-shrink-0" href="signDetails.html?id=${p.sena.id}">Repasar →</a></div>`;
-			}).join("")}
+			${r.revision().map(({ sena: s, respuesta, correcta }) => `<div class="vocab-item"><span><span class="answer-mark ${correcta ? "is-ok" : "is-bad"}" aria-hidden="true">${correcta ? "✓" : "✗"}</span><strong>${esc(s.palabra)}</strong>${correcta ? "" : `<span class="small text-muted-custom"> · Respondiste: ${esc(respuesta ?? "sin respuesta")}</span>`}<span class="visually-hidden">${correcta ? "Correcta" : "Incorrecta"}</span></span><a class="small text-decoration-none flex-shrink-0" href="signDetails.html?id=${s.id}">Repasar →</a></div>`).join("")}
 		</section>`;
 	};
 
+	/* Práctica abierta desde un enlace (por ejemplo, "Practicar esta lección" o "Repetir práctica"). */
 	const tipo = params.get("tipo");
 	if (tipo) {
-		const quiz = construir(tipo, params.get("id"), Math.min(15, Math.max(1, Number(params.get("cantidad")) || 5)));
+		const cantidad = Number(params.get("cantidad"));
 		history.replaceState(null, "", "practice.html");
-		if (quiz) return jugar(quiz);
+		try {
+			return jugar(construir(tipo, params.get("id"), Practica.CANTIDADES.includes(cantidad) ? cantidad : Practica.CANTIDADES[0]));
+		} catch {
+			/* Si la selección no sirve, se muestra el formulario para elegir otra. */
+		}
 	}
 	configurar();
 };
