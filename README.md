@@ -54,9 +54,37 @@ No hay servidor ni base de datos. Las cuentas, el avance, las favoritas y los re
 │   └── profile.html          ← perfil
 ├── assets/css/style.css
 ├── assets/js/datos.js    ← señas, videos, cursos y lecciones
-├── assets/js/app.js      ← lógica y pantallas
+├── assets/js/clases/     ← clases (programación orientada a objetos)
+├── assets/js/app.js      ← pantallas: conecta las clases con el HTML
 ├── assets/img/
+├── pruebas/              ← pruebas unitarias
 └── docs/                 ← documento de entrega y pantallazos
 ```
+
+## Programación orientada a objetos
+
+La lógica está organizada en clases de JavaScript (ES2022) dentro de `assets/js/clases/`. Cada página las carga antes de `app.js`.
+
+| Clase | Responsabilidad | Historias |
+|---|---|---|
+| `Sena` | Una seña con su video, significado y fuente oficial | HU-06, HU-08 |
+| `Categoria` | Agrupa y cuenta las señas de un tema | HU-07 |
+| `Diccionario` | Reúne las señas; búsqueda sin tildes y filtros | HU-06, HU-07 |
+| `Pregunta` | Clase abstracta de una pregunta de práctica | HU-10 |
+| `PreguntaVideo` | Hereda de `Pregunta`: video de la seña y cuatro opciones | HU-10 |
+| `Practica` | Arma el cuestionario, controla el avance y califica | HU-09, HU-10, HU-11 |
+| `ResultadoPractica` | Puntaje, aciertos, fallos y revisión | HU-11 |
+
+Pilares aplicados: **encapsulamiento** (atributos privados `#` con getters), **abstracción** (`Pregunta` no se puede instanciar), **herencia** (`PreguntaVideo extends Pregunta`) y **polimorfismo** (`esCorrecta()` lo implementa cada tipo de pregunta y `ResultadoPractica` lo usa sin conocer el tipo).
+
+## Pruebas unitarias
+
+Requiere Node.js 18 o superior. Desde la carpeta del proyecto:
+
+```
+node --test pruebas/*.test.js
+```
+
+Las pruebas cargan las clases y los datos reales de `datos.js` y verifican los criterios de aceptación CA-13 a CA-21.
 
 IncluSign es una herramienta de apoyo y no reemplaza la enseñanza formal de la LSC.
